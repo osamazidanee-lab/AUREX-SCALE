@@ -5,3 +5,4 @@ shots/
 *.exe
 *.zip
 __pycache__/
+.lib/

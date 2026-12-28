@@ -1,5 +1,5 @@
 # A pretend Dibal scale for the tests: python fake_scale.py <pc address> <scale address>...
-import socket,sys,threading,time
+import os,socket,sys,threading,time
 PC=sys.argv[1]
 def serve(ip):
     s=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);s.bind((ip,3000));s.listen(5);st={}
@@ -29,7 +29,8 @@ def serve(ip):
                 if not x:break
                 d+=x
         except Exception:pass
-        c.close();None
+        c.close()
+        if os.environ.get('FAKE_LOG'):open(os.environ['FAKE_LOG'],'ab').write(d)
         for i in range(0,len(d),130):
             r=d[i:i+130];t=r[2:4]
             if t in(b'L2',b'H2'):
