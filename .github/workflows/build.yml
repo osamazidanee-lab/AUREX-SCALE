@@ -1,0 +1,68 @@
+name: بناء البرنامج وفحصه
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: رقم النسخة
+        shell: pwsh
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          "VERSION=$v" >> $env:GITHUB_ENV
+          (Get-Content src/Program.cs -Raw) -replace '1\.0\.0\.0', "$v.0" | Set-Content src/Program.cs -Encoding utf8
+      - name: بناء البرنامج
+        shell: pwsh
+        run: |
+          dotnet build src/AUREX-SCALE.csproj -c Release -o out
+          Remove-Item out/*.xml, out/*.pdb, out/Microsoft.Web.WebView2.Wpf.dll -ErrorAction SilentlyContinue
+          Get-ChildItem out -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize
+      - name: بناء ملف التنصيب
+        shell: pwsh
+        run: |
+          $m = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $m)) { choco install nsis -y --no-progress; if (!(Test-Path $m)) { throw 'NSIS' } }
+          & $m /V2 "/DVERSION=$env:VERSION" installer\AUREX-SCALE.nsi
+          if ($LASTEXITCODE) { throw 'makensis' }
+      - name: تنصيب وتشغيل وفحص على ويندوز
+        shell: pwsh
+        env: { PYTHONIOENCODING: utf-8, PYTHONUTF8: '1' }
+        run: |
+          pip install --quiet playwright==1.49.1 pillow pywinauto
+          python tests/windows_test.py
+      - name: صور الفحص
+        if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: shots, path: shots, if-no-files-found: ignore }
+      - name: حفظ صور الفحص على فرع ci-shots
+        if: always() && github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          mkdir -p shots && cd shots && git init -q -b ci-shots && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "صور الفحص $GITHUB_SHA" --allow-empty
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-shots
+      - name: ملف التنصيب
+        uses: actions/upload-artifact@v4
+        with: { name: AUREX-SCALE-Setup, path: AUREX-SCALE-Setup.exe }
+      - name: نشر النسخة
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          Compress-Archive AUREX-SCALE-Setup.exe AUREX-SCALE-Setup.zip -Force
+          gh release view "v$env:VERSION" 2>$null
+          if ($LASTEXITCODE) { gh release create "v$env:VERSION" --target $env:GITHUB_SHA --title "AUREX SCALE $env:VERSION" --notes-file NOTES.md }
+          gh release upload "v$env:VERSION" AUREX-SCALE-Setup.exe AUREX-SCALE-Setup.zip --clobber
+          if ($LASTEXITCODE) { throw 'release' }
