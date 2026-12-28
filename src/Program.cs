@@ -349,6 +349,8 @@ namespace DibalApp
                     {
                         Dictionary<string, object> u = (Dictionary<string, object>)sv; int sec = Convert.ToInt32(u["section"]);
                         if (u.ContainsKey("barcode") || u.ContainsKey("secName")) if (sec < 1 || sec > 99) throw new ArgumentException("رقم القسم لازم يكون بين 1 و 99");
+                        // the other sections go first, so that the main one is the last the scale hears about
+                        if (u.ContainsKey("secs")) foreach (Dictionary<string, object> z in ((object[])u["secs"]).Cast<Dictionary<string, object>>()) { int id = Convert.ToInt32(z["id"]); if (id < 1 || id > 99) throw new ArgumentException("رقم القسم لازم يكون بين 1 و 99"); o.AddRange(Records.Section(c.Master, c.Group, id, (string)z["name"])); }
                         if (u.ContainsKey("secName")) o.AddRange(Records.Section(c.Master, c.Group, sec, (string)u["secName"]));
                         if (u.ContainsKey("barcode")) o.AddRange(Records.BarcodeSet(c.Master, c.Group, (string)u["barcode"]));
                         if (u.ContainsKey("cfg")) o.Add(Records.Options(c.Master, c.Group, (string)u["cfg"]));
