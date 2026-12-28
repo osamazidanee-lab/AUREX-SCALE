@@ -16,13 +16,11 @@ namespace DibalApp
     {
         [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
         [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
-        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SetCurrentProcessExplicitAppUserModelID(string id);
 
         // False means this computer has no WebView2 runtime (old Windows): the caller opens Edge or Chrome instead.
         public static bool Run(string url, string dir, Func<bool> busy)
         {
             try { if (!SetProcessDpiAwarenessContext(new IntPtr(-4))) SetProcessDPIAware(); } catch { }
-            try { SetCurrentProcessExplicitAppUserModelID("AurexScale.App"); } catch { }
             Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
             try { if (!Ready()) return false; return Show(url, dir, busy); }
             catch (FileNotFoundException) { return false; }
@@ -62,7 +60,8 @@ namespace DibalApp
             {
                 try
                 {
-                    CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dir, "window"), new CoreWebView2EnvironmentOptions(null, "ar"));
+                    int port; string args = int.TryParse(Environment.GetEnvironmentVariable("AUREX_TEST_PORT"), out port) ? "--remote-debugging-port=" + port : null; // used by tests/windows_test.py only
+                    CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(dir, "window"), new CoreWebView2EnvironmentOptions(args, "ar"));
                     await web.EnsureCoreWebView2Async(env);
                     CoreWebView2Settings o = web.CoreWebView2.Settings;
                     o.AreDevToolsEnabled = false; o.AreDefaultContextMenusEnabled = false; o.IsStatusBarEnabled = false; o.IsZoomControlEnabled = false; o.AreBrowserAcceleratorKeysEnabled = false; o.IsPasswordAutosaveEnabled = false; o.IsGeneralAutofillEnabled = false;

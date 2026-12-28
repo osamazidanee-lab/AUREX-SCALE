@@ -38,7 +38,7 @@ check('3001' in fw or 'AUREX SCALE' in fw, 'firewall rule')
 subprocess.run(['powershell', '-c', '(New-Object -ComObject Shell.Application).MinimizeAll()']); time.sleep(2); shot('4-desktop')
 
 # 2. the program
-os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = '--remote-debugging-port=9333'
+os.environ['AUREX_TEST_PORT'] = '9333'
 subprocess.Popen(['cmd', '/c', 'start', '', LNK])
 def port():
     s = socket.create_connection(('127.0.0.1', 9333), 1); s.close(); return True
