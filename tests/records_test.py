@@ -1,5 +1,5 @@
 # Quick test on Linux: items written in the official layout are put on a pretend scale, pulled, sent back, and must be identical.
-# Then the sales reports. Needs tools/build_linux.sh first, mono, and playwright with chromium. All goods here are made up.
+# Then sections, price lists, Excel, and the sales reports. Needs tools/build_linux.sh first, mono, and playwright with chromium. All goods here are made up.
 import subprocess,os,shutil,socket,tempfile,time,sys
 from playwright.sync_api import sync_playwright as P
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));os.chdir(ROOT);D=tempfile.mkdtemp();LOG=D+'/sent.bin';bad=[]
@@ -34,9 +34,36 @@ try:
     g.evaluate("async()=>{Cur().tares=[15,200,0,0,0];await save()}");x=[x for x in send("run(Cur(),[],{setup:['tares']})") if x[2:4]=='Z5'][0]
     check(x[6:36]=='100015200200300000400000500000' and x[36:38]=='10' and x[38:56]=='001000015002000200','tares record',x)
     x=send("run(Cur(),[],{setup:['bc']})");check([y[2:11] for y in x if y[2:4] in('HE','Z3')]==['HE0000013','HE0000011','Z35001'+x[-1][8:11]],'barcode records',x)
+    # sections: a new one reaches the scale before the item that moves into it, and only the section of the settings record changes
+    g.evaluate("async()=>{Cur().long=false;await save();sub='groups';go('items')}");g.click('#z2');g.fill('#z1 [data-i="0"] label:nth-child(2) input','دجاج');g.click('#zf .b:not([name])');g.wait_for_function('Cur().secs.length==1')
+    check(g.evaluate('JSON.stringify(Cur().secs)')=='[{"id":2,"name":"دجاج"}]','section saved')
+    g.click('[data-u=items]');g.click('#l tr[data-c="102"]');g.select_option('#se','2');g.fill('#fa','طيور');g.click('#ok');g.wait_for_function('Cur().items.find(i=>i.code==102).fam')
+    check(g.evaluate("secWait(Cur(),pay(Cur(),Cur().items.find(i=>i.code==102)))"),'item waits for its section');x=send('run(Cur(),[Cur().items.find(i=>i.code==102)])')
+    check([y[2:4] for y in x]==['ZS','ST','SA','L2','H3'],'section records first',[y[2:4] for y in x])
+    check(x[0][6:28]=='02'+'دجاج'.ljust(20) and x[0][28:31]=='000' and x[0][31:106].strip()=='' and x[0][106:109]=='000' and x[1][6:].rstrip()=='02' and x[2][6:].rstrip()=='000020','section records',x[:3])
+    check(x[3]==R[2],'L2 has no trace of the section or the family',x[3]);check(x[4]==R[3][:45]+'0002'+R[3][49:],'H3 differs only in the section',x[4],R[3])
+    check(g.evaluate('dirty(Cur()).filter(i=>i.code==102).length')==0 and not g.evaluate("setupDirty(Cur()).includes('secs')"),'nothing left to send')
+    g.click('#rx');g.click('#yes');g.wait_for_function("(d=>d.open&&/وصل/.test(d.innerText)&&d.querySelector('#yes'))(document.querySelector('#d'))",timeout=20000);n=g.evaluate('S.rev');g.click('#yes');g.wait_for_function('S.rev>%d'%n)
+    check(g.evaluate('Cur().items.map(i=>[i.code,secOf(Cur(),i),i.fam||""].join(":")).sort().join()')=='101:1:,102:2:طيور,103:1:,104:1:','sections come back from the scale, families stay',g.evaluate('JSON.stringify(Cur().items)'));check(g.evaluate('Cur().sec')=='1','main section kept')
+    g.select_option('#fs','2');check(g.locator('#l .it').count()==1,'filter by section');g.select_option('#fs','');g.select_option('#ff1','-');check(g.locator('#l .it').count()==3,'filter by family');g.select_option('#ff1','')
+    # price lists: only the price in the item record changes, and going back restores every price
+    g.click('[data-u=groups]');g.click('#l2');g.fill('#l1 [data-i="1"] input','جملة');g.click('#lf1 .b:not([type])');g.wait_for_function('Cur().plist.length==2')
+    g.click('[data-u=items]');g.click('#l tr[data-c="103"]');g.fill('#pl1','27.50');g.click('#ok');g.wait_for_function('Cur().items.find(i=>i.code==103).ps')
+    check(g.evaluate('dirty(Cur()).length')==0,'a price of another list is not a change on the scale')
+    g.click('[data-u=groups]');g.click('[data-u1="1"]');g.click('#yes');g.wait_for_function('Cur().pl==1');check(g.evaluate('dirty(Cur()).map(i=>i.code).join()')=='103','only the item with its own price changes')
+    x=[y for y in send('run(Cur(),dirty(Cur()))') if y[2:4]=='L2'][0];check(x==R[4][:88]+'00002750'+R[4][96:],'L2 differs only in the price',x,R[4])
+    g.evaluate("async()=>{Cur().items.find(i=>i.code==101).price=4700;await save()}")
+    g.click('[data-u=groups]');g.click('[data-u1="0"]');g.click('#yes');g.wait_for_function('Cur().pl==0')
+    P1='Cur().items.map(i=>[i.code,i.price,prAt(Cur(),i,1)].join(":")).sort().join()';w1='101:4550:4700,102:1800:0,103:3000:2750,104:2500:0'
+    check(g.evaluate(P1)==w1,'prices are back',g.evaluate(P1))
+    # Excel keeps sections, families and the other price lists
+    g.click('[data-u=items]');g.click('#xp');g.wait_for_selector('#d .code');f=g.inner_text('#d .code');g.click('#d [data-x]');F='Cur().items.map(i=>[i.code,i.price,secOf(Cur(),i),i.fam||"",prAt(Cur(),i,1),snap(i)].join(":")).sort().join()';was=g.evaluate(F)
+    g.evaluate("async()=>{for(const i of Cur().items){i.fam=undefined;i.ps=undefined}await save()}");g.set_input_files('#file',f);g.click('#yes');g.wait_for_function("Cur().items.some(i=>i.fam)");check(g.evaluate(F)==was,'same after Excel',g.evaluate(F),was)
+    g.evaluate("async()=>{useList(Cur(),1);await save()}");g.set_input_files('#file',f);g.wait_for_selector('#d h2');check('قائمة أسعار تانية' in g.inner_text('#d'),'a file of another price list is refused',g.inner_text('#d'));g.click('#d [data-x]');g.evaluate("async()=>{useList(Cur(),0);await save()}")
     g.click('[data-t=sales]');g.click('#gs');g.click('#yes');g.wait_for_selector('#z',timeout=45000);g.click('#z');g.wait_for_selector('#sz')
     g.click('[data-y=ticket]');g.wait_for_timeout(400);check(g.locator('.fx tbody tr').count()==4,'sales by ticket')
     g.click('#sv');check(g.locator('#svr tbody tr').count()==1,'returned line');g.keyboard.press('Escape');g.wait_for_timeout(300)
+    check(g.locator('[data-y=fam]').count()==1 and g.locator('[data-y=sec]').count()==1,'sales by family and section')
     g.click('#sz');check('تقرير نهاية اليوم' in g.inner_text('.zr'),'end of day report')
 finally:a.kill();fk.kill();shutil.rmtree(D,ignore_errors=True)
 print('ALL OK' if not bad else 'FAILED '+str(bad));sys.exit(bool(bad))

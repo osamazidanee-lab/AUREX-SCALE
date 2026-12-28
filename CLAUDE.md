@@ -36,12 +36,13 @@
 - C# لازم يضل يشتغل على .NET Framework 4.7.2 وعلى `mcs` كمان.
 - الأسعار بالواجهة أعداد صحيحة بالأغورة. `snap(i)` بيحدد إذا الصنف تغيّر عن اللي على الميزان.
 - أي سجل جديد أو تعديل على سجل: لازم فحص بيتأكد من مكان كل خانة. الميزان الوهمي لحاله ما بيكفي، لأنه بيرجّع اللي بيستقبله.
+- `i.price` دايماً سعر القائمة الشغّالة (`s.pl`)، والباقي بـ`i.ps`. القسم الخاص بالصنف بـ`i.x.sec`، والعائلة `i.fam` وما بتدخل بـ`snap`.
 - البيانات بـ`%LOCALAPPDATA%\DibalScale`، وما تنمسح عند التحديث أو الإزالة.
 
 ## الفحص على لينكس
 
 ```
-bash tools/build_linux.sh            # بده mono-mcs و unzip
+bash tools/build_linux.sh            # بده mono-mcs و libmono-i18n4.0-all (ترميز 1256) و libmono-system-web-extensions4.0-cil و libmono-system-windows-forms4.0-cil و unzip
 pip install playwright && playwright install chromium
 python3 tests/records_test.py        # لازم آخر سطر ALL OK
 ```
