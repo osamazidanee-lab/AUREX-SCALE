@@ -350,7 +350,7 @@ namespace DibalApp
                         Dictionary<string, object> u = (Dictionary<string, object>)sv; int sec = Convert.ToInt32(u["section"]);
                         if (u.ContainsKey("barcode") || u.ContainsKey("secName")) if (sec < 1 || sec > 99) throw new ArgumentException("رقم القسم لازم يكون بين 1 و 99");
                         if (u.ContainsKey("secName")) o.AddRange(Records.Section(c.Master, c.Group, sec, (string)u["secName"]));
-                        if (u.ContainsKey("barcode")) o.Add(Records.Barcode(c.Master, c.Group, (string)u["barcode"]));
+                        if (u.ContainsKey("barcode")) o.AddRange(Records.BarcodeSet(c.Master, c.Group, (string)u["barcode"]));
                         if (u.ContainsKey("cfg")) o.Add(Records.Options(c.Master, c.Group, (string)u["cfg"]));
                         if (u.ContainsKey("cur2")) { Dictionary<string, object> q = (Dictionary<string, object>)u["cur2"]; int rt = Convert.ToInt32(q["rate"]); if (rt < 0 || rt > 999999) throw new ArgumentException("سعر الصرف مش صحيح"); o.Add(Records.Currency(c.Master, c.Group, (string)q["sym"], rt)); }
                         if (u.ContainsKey("vat")) o.Add(Records.Vat(c.Master, c.Group, ((object[])u["vat"]).Select(z => Convert.ToInt32(z)).ToArray()));
@@ -367,13 +367,13 @@ namespace DibalApp
                     int at = 0;
                     foreach (Dictionary<string, object> i in ((object[])p["items"]).Cast<Dictionary<string, object>>())
                     {
-                        string op = (string)i["op"]; int code = Convert.ToInt32(i["code"]);
-                        if (op == "B") o.Add(Records.Delete(c.Master, c.Group, code));
+                        object wq; bool wide = p.TryGetValue("wide", out wq) && true.Equals(wq); string op = (string)i["op"]; int code = Convert.ToInt32(i["code"]);
+                        if (op == "B") o.Add(Records.Delete(c.Master, c.Group, code, wide));
                         else
                         {
-                            Item t = new Item { Op = op == "A" ? "A" : "M", Code = code, Key = Convert.ToInt32(i["key"]), Name = ((string)i["name"]).Trim(), Price = Convert.ToInt32(i["price"]) / 100m, Unit = (bool)i["unit"], Section = Convert.ToInt32(i["section"]), Set = (bool)i["set"], Raw = (string)i["raw"], Label = Convert.ToInt32(i["lab"]), Expiry = Convert.ToInt32(i["exp"]), Packed = Convert.ToInt32(i["pack"]), Tare = Convert.ToInt32(i["tare"]), Offer = Convert.ToInt32(i["off"]), OfferId = Convert.ToInt32(i["oid"]), Vat = Convert.ToInt32(i["vat"]), Cost = Convert.ToInt32(i["cost"]) };
+                            Item t = new Item { Op = op == "A" ? "A" : "M", Code = code, Key = Convert.ToInt32(i["key"]), Name = ((string)i["name"]).Trim(), Price = Convert.ToInt32(i["price"]) / 100m, Unit = (bool)i["unit"], Section = Convert.ToInt32(i["section"]), Set = (bool)i["set"], Raw = (string)i["raw"], Label = Convert.ToInt32(i["lab"]), Expiry = Convert.ToInt32(i["exp"]), Packed = Convert.ToInt32(i["pack"]), Tare = Convert.ToInt32(i["tare"]), Offer = Convert.ToInt32(i["off"]), OfferId = Convert.ToInt32(i["oid"]), Vat = Convert.ToInt32(i["vat"]), Cost = Convert.ToInt32(i["cost"]), More = i.ContainsKey("more") ? (string)i["more"] ?? "" : "" };
                             if (t.Offer < 0 || t.Offer > 999999 || t.OfferId > 99 || t.Vat > 99 || t.Cost < 0 || t.Cost > 99999999 || t.Label > 99 || t.Expiry > 999999 || t.Packed > 999999 || t.Tare > 99999) throw new ArgumentException("في رقم كبير زيادة بخيارات ملصق " + t.Name);
-                            o.Add(Records.ItemMain(c.Master, c.Group, t));
+                            o.Add(Records.ItemMain(c.Master, c.Group, t, wide));
                             if (t.Set) o.Add(NewItem.Settings(c.Master, c.Group, t));
                             if (t.Op == "A") o.Add(Records.Margins(c.Master, c.Group, code));
                             if (i["texts"] != null) o.AddRange(Records.ItemTexts(c.Master, c.Group, code, ((object[])i["texts"]).Cast<string>().ToArray()));
@@ -420,7 +420,7 @@ namespace DibalApp
                             {
                                 List<Item> list = Records.Read(raw, bad);
                                 if (list.Count == 0 && raw.Count > 0) throw new InvalidOperationException("الميزان بعت " + raw.Count + " سجل، بس شكلهم مش معروف للبرنامج. ما تغيّر إشي. ابعت هاد الملف: " + file);
-                                got = new { complete = c.Complete, bad, items = list.Select(i => new { code = i.Code, name = i.Name, key = i.Key, price = (int)(i.Price * 100), unit = i.Unit, section = i.Section, raw = i.Raw, lab = i.Label, exp = i.Expiry, pack = i.Packed, tare = i.Tare, off = i.Offer, oid = i.OfferId, vat = i.Vat, cost = i.Cost, texts = i.Texts }).ToArray() };
+                                got = new { complete = c.Complete, bad, items = list.Select(i => new { code = i.Code, name = i.Name, key = i.Key, price = (int)(i.Price * 100), unit = i.Unit, section = i.Section, raw = i.Raw, lab = i.Label, exp = i.Expiry, pack = i.Packed, tare = i.Tare, off = i.Offer, oid = i.OfferId, vat = i.Vat, cost = i.Cost, texts = i.Texts, more = i.More == "" ? null : i.More }).ToArray() };
                             }
                             result = "ok";
                         }

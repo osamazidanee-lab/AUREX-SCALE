@@ -32,7 +32,10 @@ def serve(ip):
         c.close();None
         for i in range(0,len(d),130):
             r=d[i:i+130];t=r[2:4]
-            if t==b'L2':
+            if t in(b'L2',b'H2'):
+                # the layout Dibal's own program uses: L2 has the price at 88, H2 at 76, a text area right before it and a blank tail
+                at=88 if t==b'L2' else 76
+                if r[6:7]!=b'B' and not(r[at:at+24].isdigit() and r[at+24:at+27]==b'   ' and r[at+27:at+36].isdigit() and not r[at+36:].strip()):print('BAD LAYOUT',r,flush=True);continue
                 if r[6:7]==b'B':
                     for k in[k for k in st if k[0]==r[7:13]]:del st[k]
                 else:st[(r[7:13],2,b'')]=r

@@ -13,6 +13,8 @@ namespace DibalApp
         public int Code; public int Key; /* 0 = no key */ public string Name; public decimal Price; public bool Unit; public int Section; 
         // Label settings. -1 keeps what is already in Raw (the settings record this item had on the scale).
         public string Op = "M"; public bool Set; public int Label = -1, Expiry = -1, Packed = -1, Tare = -1, Offer, OfferId = -1, Vat = -1, Cost; public string Raw; public string[] Texts;
+        // second name lines a scale already had, exactly as they were (kept, because the page shows only the first line)
+        public string More = "";
     }
 
     // One record = exactly 130 bytes, sent as plain TCP.
@@ -49,17 +51,22 @@ namespace DibalApp
             foreach (byte[] r in records)
             {
                 if ((r[2] != 'H' && r[2] != 'L') || r[3] != '2' || r[6] == 'B') continue;
-                string name = Arabic.GetString(r, 16, 30).Replace('\0', ' ').Trim(); int code = Num(r, 7, 6), key = Num(r, 13, 3), price = Num(r, 76, 8);
+                // L2: three name lines of 24, price at 88. H2: two name lines of 30, price at 76. Both exactly as DFS builds them.
+                bool h = r[2] == 'H'; int wide = h ? 30 : 24, at0 = h ? 76 : 88;
+                string name = Arabic.GetString(r, 16, wide).Replace('\0', ' ').Trim(), more = Arabic.GetString(r, 16 + wide, at0 - 16 - wide).Replace('\0', ' ').TrimEnd();
+                if (!h && more != "") { string[] q = Lines(name + " " + more.Trim()); if (q[0] == name && q[1] == more && name.Length + 1 + more.Length <= 30) { name += " " + more; more = ""; } }
+                int code = Num(r, 7, 6), key = Num(r, 13, 3), price = Num(r, at0, 8);
                 if (code < 1 || name == "" || price < 0) { bad.Add((name == "" ? "صنف بدون اسم" : name) + ": سجل مش مقروء"); continue; }
-                Item a = new Item { Code = code, Key = Math.Max(key, 0), Name = name, Price = price / 100m, Offer = Math.Max(Num(r, 84, 8), 0), Cost = Math.Max(Num(r, 92, 8), 0) };
+                Item a = new Item { Code = code, Key = Math.Max(key, 0), Name = name, Price = price / 100m, Offer = Math.Max(Num(r, at0 + 8, 8), 0), Cost = Math.Max(Num(r, at0 + 16, 8), 0), More = more };
                 if (all.ContainsKey(code)) list.Remove(all[code]);
                 all[code] = a; list.Add(a);
             }
             foreach (byte[] r in records)
             {
                 Item a; if ((r[2] != 'H' && r[2] != 'L') || r[3] != '3' || !all.TryGetValue(Num(r, 6, 6), out a)) continue;
-                a.Unit = r[12] == '1'; a.Section = Math.Max(Num(r, 47, 2), 0);
-                if (r[2] == 'H') { a.Raw = Arabic.GetString(r, 2, 128); a.Vat = Num(r, 49, 2); a.OfferId = Num(r, 90, 2); } a.Label = Num(r, 39, 2); a.Expiry = Num(r, 14, 6); a.Packed = Num(r, 26, 6); a.Tare = Num(r, 32, 5);
+                int b = r[2] == 'H' ? 0 : 1; // every field of L3 sits one place earlier than in H3
+                a.Unit = r[12] == '1'; a.Section = Math.Max(Num(r, 47 - b, 2), 0); a.Vat = Num(r, 49 - b, 2);
+                if (b == 0) { a.Raw = Arabic.GetString(r, 2, 128); a.OfferId = Num(r, 90, 2); } a.Label = Num(r, 39 - b, 2); a.Expiry = Num(r, 14 - b, 6); a.Packed = Num(r, 26 - b, 6); a.Tare = Num(r, 32 - b, 5);
             }
             Dictionary<int, SortedDictionary<int, string>> tx = new Dictionary<int, SortedDictionary<int, string>>();
             foreach (byte[] r in records)
@@ -77,6 +84,14 @@ namespace DibalApp
             return list;
         }
 
+        // a name longer than one 24-character line goes on in the second line, cut between words
+        static string[] Lines(string n)
+        {
+            if (n.Length <= 24) return new string[] { n, "" };
+            int k = n.LastIndexOf(' ', 24); if (k < 1) k = 24;
+            return new string[] { n.Substring(0, k).TrimEnd(), n.Substring(k).Trim() };
+        }
+
         public static void Check(Item a)
         {
             if (a.Code < 1 || a.Code > 999999) throw new ArgumentException("رقم الصنف لازم يكون بين 1 و 999999");
@@ -88,9 +103,9 @@ namespace DibalApp
 
         static byte[] Blank(string master, string type, string group) { byte[] r = New(master + type, group); Spaces(r, 6, Size - 6); return r; }
 
-        public static byte[] Delete(string master, string group, int code)
+        public static byte[] Delete(string master, string group, int code, bool wide = false)
         {
-            byte[] r = Blank(master, "L2", group); Put(r, 6, "B" + code.ToString("D6")); return r;
+            byte[] r = Blank(master, wide ? "H2" : "L2", group); Put(r, 6, "B" + code.ToString("D6")); return r;
         }
 
         // barcode format 1, the one every item points to (H3 41-42). 12 characters, the scale adds the check digit
@@ -98,6 +113,12 @@ namespace DibalApp
         {
             if (!System.Text.RegularExpressions.Regex.IsMatch(layout, "^[0-9A-Za-z]{12}$")) throw new ArgumentException("شكل الباركود لازم يكون 12 خانة");
             byte[] r = New(master + "Z3", group); Put(r, 6, "01" + layout); return r;
+        }
+        // DFS clears the long-barcode versions of format 1 right before it sends the shape itself, so the shape is what prints
+        public static List<byte[]> BarcodeSet(string master, string group, string layout)
+        {
+            byte[] a = Blank(master, "HE", "00"), b = Blank(master, "HE", "00"); Put(a, 6, "00013"); Put(b, 6, "00011");
+            return new List<byte[]> { a, b, Barcode(master, group, layout) };
         }
         // name of the section and permission to sell in it, as DFS sends them
         public static List<byte[]> Section(string master, string group, int section, string name)
@@ -112,7 +133,8 @@ namespace DibalApp
         public static byte[] Tares(string master, string group, int[] grams)
         {
             byte[] r = New(master + "Z5", group);
-            for (int i = 0; i < 5; i++) { int g = i < grams.Length ? grams[i] : 0; Put(r, 6 + i * 6, (i + 1).ToString() + g.ToString("D5")); Put(r, 36 + i * 9, (i + 1).ToString("D3") + g.ToString("D6")); }
+            for (int i = 0; i < 5; i++) { int g = i < grams.Length ? grams[i] : 0; Put(r, 6 + i * 6, (i + 1).ToString() + g.ToString("D5")); Put(r, 38 + i * 9, (i + 1).ToString("D3") + g.ToString("D6")); }
+            Put(r, 36, "10"); // marks the long list
             return r;
         }
         // advertising line 1 to 4 on the customer display
@@ -170,7 +192,7 @@ namespace DibalApp
             List<byte[]> o = new List<byte[]>(); byte[] r = null; int at = 0;
             Action start = delegate { r = Blank(master, "C5", group); Put(r, 6, "00" + code.ToString("D6") + (active ? "A" : "B")); at = 15; };
             Action<int, string> put = delegate(int id, string v) { if (string.IsNullOrEmpty(v)) v = " "; int n = Arabic.GetByteCount(v); if (at + 4 + n > Size) { o.Add(r); start(); } Put(r, at, id.ToString("D2") + n.ToString("D2")); Text(r, at + 4, n, v); at += 4 + n; };
-            start(); put(1, name); put(2, full); put(3, address); put(4, " "); put(5, city); put(6, tax); put(8, " "); o.Add(r); return o;
+            start(); put(1, name); put(2, full); put(3, address); put(4, " "); put(5, city); put(6, tax); put(8, " "); put(9, " "); o.Add(r); return o;
         }
         // types: 1 master, 2 programming, 3 sellers, 4 communications, 5 lists and deletions, 6 menu
         public static byte[] Password(string master, string group, int type, string old, string next)
@@ -222,20 +244,26 @@ namespace DibalApp
         }
 
         // name, direct key, price
-        public static byte[] ItemMain(string master, string group, Item a)
+        // L2 is what DFS sends; H2 is what it sends when "names of 30 characters" is on
+        public static byte[] ItemMain(string master, string group, Item a, bool wide = false)
         {
             Check(a);
-            byte[] r = New(master + "L2", group);
+            byte[] r = New(master + (wide ? "H2" : "L2"), group); int at = wide ? 76 : 88; string more = a.More ?? "";
             Put(r, 6, a.Op);
             Put(r, 7, a.Code.ToString("D6"));
             Put(r, 13, a.Key > 0 ? a.Key.ToString("D3") : "-01");
-            Text(r, 16, 30, a.Name);
-            Text(r, 46, 30, "");
-            Put(r, 76, ((int)Math.Round(a.Price * 100m, MidpointRounding.AwayFromZero)).ToString("D8"));
-            Put(r, 84, a.Offer.ToString("D8")); Put(r, 92, a.Cost.ToString("D8"));
-            Spaces(r, 100, 3);
-            // 103 reference stays zero
-            Spaces(r, 112, 18);
+            if (wide) { Text(r, 16, 30, a.Name); Text(r, 46, 30, more); }
+            else
+            {
+                string[] n = Lines(a.Name);
+                if (n[1] != "" && more.Trim() != "") throw new ArgumentException("هاد الصنف إله سطر تاني على الميزان، فخلي الاسم لحد 24 حرف: " + a.Name);
+                Text(r, 16, 24, n[0]); Text(r, 40, 48, more.Trim() != "" ? more : n[1]);
+            }
+            Put(r, at, ((int)Math.Round(a.Price * 100m, MidpointRounding.AwayFromZero)).ToString("D8"));
+            Put(r, at + 8, a.Offer.ToString("D8")); Put(r, at + 16, a.Cost.ToString("D8"));
+            Spaces(r, at + 24, 3);
+            // 9-digit reference stays zero, the rest is blank
+            Spaces(r, at + 36, Size - at - 36);
             return r;
         }
     }
