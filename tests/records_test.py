@@ -19,8 +19,10 @@ def rec():
 try:
   with P() as p:
     b=p.chromium.launch(executable_path=os.environ.get('CHROME'));g=b.new_page(viewport={'width':1366,'height':860});g.set_default_timeout(12000);g.on('pageerror',lambda e:check(False,'page error',e))
-    def send(js):
-        n=len(rec());g.wait_for_timeout(600);g.evaluate('void '+js);g.wait_for_timeout(300);g.click('#yes');g.wait_for_selector('#z',timeout=30000);g.click('#z');return rec()[n:]
+    def send(js,asks=1):
+        n=len(rec());g.wait_for_timeout(600);g.evaluate('void '+js);g.wait_for_timeout(300)
+        for _ in range(asks-1):g.click('dialog[open] #yes');g.wait_for_timeout(300)
+        g.click('#yes');g.wait_for_selector('#z',timeout=30000);g.click('#z');return rec()[n:]
     g.goto(u);g.fill('#pw','abcdef9');g.fill('#pw2','abcdef9');g.click('#lf button');g.wait_for_selector('#add1')
     g.evaluate("async()=>{S.pc='127.0.0.2';const s=blank('ملحمة','127.0.0.1','00');s.sec='1';S.scales.push(s);await save();S.cur=0;sub='items';go('items')}")
     g.click('.fil [data-f=rx]');g.wait_for_timeout(400)
@@ -38,7 +40,7 @@ try:
     g.evaluate("async()=>{Cur().long=false;await save();sub='groups';go('items')}");g.click('#z2');g.fill('#z1 [data-i="0"] label:nth-child(2) input','دجاج');g.click('#zf .b:not([name])');g.wait_for_function('Cur().secs.length==1')
     check(g.evaluate('JSON.stringify(Cur().secs)')=='[{"id":2,"name":"دجاج"}]','section saved')
     g.click('[data-u=items]');g.click('#l tr[data-c="102"]');g.select_option('#se','2');g.fill('#fa','طيور');g.click('#ok');g.wait_for_function('Cur().items.find(i=>i.code==102).fam')
-    check(g.evaluate("secWait(Cur(),pay(Cur(),Cur().items.find(i=>i.code==102)))"),'item waits for its section');x=send('run(Cur(),[Cur().items.find(i=>i.code==102)])')
+    check(g.evaluate("secWait(Cur(),pay(Cur(),Cur().items.find(i=>i.code==102)))"),'item waits for its section');k=len(rec());g.evaluate('void run(Cur(),[Cur().items.find(i=>i.code==102)])');g.wait_for_timeout(300);g.click('dialog[open] [data-x]');g.wait_for_timeout(700);check(len(rec())==k,'nothing is sent if the sections are refused');x=send('run(Cur(),[Cur().items.find(i=>i.code==102)])',2)
     check([y[2:4] for y in x]==['ZS','ST','SA','L2','H3'],'section records first',[y[2:4] for y in x])
     check(x[0][6:28]=='02'+'دجاج'.ljust(20) and x[0][28:31]=='000' and x[0][31:106].strip()=='' and x[0][106:109]=='000' and x[1][6:].rstrip()=='02' and x[2][6:].rstrip()=='000020','section records',x[:3])
     check(x[3]==R[2],'L2 has no trace of the section or the family',x[3]);check(x[4]==R[3][:45]+'0002'+R[3][49:],'H3 differs only in the section',x[4],R[3])
@@ -67,9 +69,12 @@ try:
     g.click('#sz');check('تقرير نهاية اليوم' in g.inner_text('.zr'),'end of day report')
     # settings of one scale: everything can be sent again, and a new address means everything waits to be sent
     g.keyboard.press('Escape');g.evaluate("async()=>{const s=blank('تاني','127.0.0.8','00');s.lock=true;S.scales.push(s);await save();go('home')}");two=g.evaluate("JSON.stringify(S.scales[1])")
-    n=len(rec());g.click('[data-gr="0"]');g.click('[data-k1=pg]');g.wait_for_selector('.rp');g.check('[name=all]');g.click('#d .b.y');g.wait_for_timeout(300);g.click('#yes');g.wait_for_selector('#z',timeout=30000);g.click('#z');x=[y[2:4] for y in rec()[n:]]
+    n=len(rec());g.click('[data-gr="0"]');g.wait_for_selector('#cf');check(g.locator('.cfx tbody tr').count()==13 and g.locator('.cfog dt').count()==g.evaluate('OG.flatMap(x=>x[1]).length'),'the settings page shows every setting');g.click('#ca2');g.wait_for_selector('.rp');check(g.locator('.rp input:checked').count()==0,'reprogram starts with nothing ticked');g.click('#rpa');g.check('[name=all]');g.click('#d .b.y');g.wait_for_timeout(300);g.click('#yes');g.wait_for_selector('#z',timeout=30000);g.click('#z');x=[y[2:4] for y in rec()[n:]]
     check('Z3' in x and 'Z5' in x and x.count('L2')+x.count('H2')==4 and x.index('Z3')<min(x.index(k) for k in('L2','H2') if k in x),'reprogram sends the settings, then every item',x)
-    g.evaluate("go('home')");g.click('[data-gr="0"]');g.click('[data-k1=ip]');g.wait_for_selector('#d [name=i]');g.fill('#d [name=i]','127.0.0.8');g.click('#d .b.y');check('مستخدم' in g.inner_text('#er'),'an address belongs to one scale');g.fill('#d [name=i]','127.0.0.7');g.click('#d .b.y');g.wait_for_selector('#d',state='hidden')
+    # a changed setting never travels with items unless it is ticked
+    g.evaluate("async()=>{Cur().tares=[77,0,0,0,0];Cur().items[0].price+=10;await save();go('items');sub='send';items()}");g.wait_for_selector('[data-k=tares]');check(g.locator('[data-k]:checked').count()==0 and g.locator('#pu').is_disabled(),'settings are not ticked');k=len(rec());g.click('#pd');g.click('dialog[open] #yes');g.wait_for_selector('#z',timeout=30000);g.click('#z');y=[v[2:4] for v in rec()[k:]];check(y and not set(y)&{'Z3','Z5','HE'},'only the item was sent',y);check(g.evaluate("setupDirty(Cur()).includes('tares')"),'the setting still waits')
+    g.wait_for_timeout(700);g.evaluate("go('items');sub='send';items()");g.wait_for_timeout(300);g.check('[data-k=tares]');k=len(rec());g.click('#pu');g.click('dialog[open] #yes');g.wait_for_selector('#z',timeout=30000);g.click('#z');check('Z5' in [v[2:4] for v in rec()[k:]],'a ticked setting is sent')
+    g.evaluate("go('home')");g.click('[data-gr="0"]');check(g.evaluate("confRows(Cur()).every(r=>r[2]!=1)"),'after a full send nothing waits',g.evaluate('confRows(Cur()).filter(r=>r[2]==1).map(r=>r[0])'));g.fill('#cf [name=i]','127.0.0.8');g.click('#cfo');check('مستخدم' in g.inner_text('#er'),'an address belongs to one scale');g.click('#cfq');g.wait_for_selector('dialog[open] #yes');g.click('dialog[open] [data-x]');check(g.evaluate('sub')=='conf','unsaved fields ask before leaving');g.fill('#cf [name=i]','127.0.0.7');g.click('#cfo');g.wait_for_function("S.scales[0].ip=='127.0.0.7'&&document.querySelector('#cfo')?.disabled")
     check(g.evaluate("dirty(S.scales[0]).length==S.scales[0].items.length&&!S.scales[0].tested"),'a new address waits for everything');check(g.evaluate("JSON.stringify(S.scales[1])")==two,'the other scale is untouched')
     g.evaluate("async()=>{S.scales[0].ip='127.0.0.1';await save()}")
     # the owner's own picture of a scale: only a real picture, only a plain name, kept outside the items file
