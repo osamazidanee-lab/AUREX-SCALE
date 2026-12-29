@@ -6,3 +6,4 @@ shots/
 *.zip
 __pycache__/
 .lib/
+*.key

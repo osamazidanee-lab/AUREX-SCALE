@@ -39,7 +39,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_WELCOMEFINISHPAGE_BITMAP "side.bmp"
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP "side.bmp"
 !define MUI_WELCOMEPAGE_TITLE "أهلاً بك في تنصيب AUREX SCALE"
-!define MUI_WELCOMEPAGE_TEXT "برنامج الموازين: أصناف كل ميزان، وأسعاره، وباركوده، وترحيله من شاشة وحدة.$\r$\n$\r$\nإذا عندك نسخة قديمة مفتوحة، سكّرها أول. أصنافك وموازينك بتضل زي ما هي.$\r$\n$\r$\nاضغط التالي عشان تكمّل."
+!define MUI_WELCOMEPAGE_TEXT "برنامج الموازين: أصناف كل ميزان، وأسعاره، وباركوده، وترحيله من شاشة وحدة.$\r$\n$\r$\nإذا عندك نسخة قديمة مفتوحة، سكّرها أول. أصنافك وموازينك بتضل زي ما هي.$\r$\n$\r$\nأول ما يفتح البرنامج بيطلب كلمة المرور الأصلية من صاحبه.$\r$\n$\r$\nاضغط $\"التالي$\" عشان تكمّل."
 !define MUI_FINISHPAGE_TITLE "خلص التنصيب"
 !define MUI_FINISHPAGE_TEXT "البرنامج صار على جهازك، وأيقونته على سطح المكتب."
 !define MUI_FINISHPAGE_RUN
@@ -52,6 +52,7 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Arabic"
+MiscButtonText "رجوع" "التالي (Next)" "إلغاء" "إنهاء"
 
 ; started through Explorer so the program runs as the person and not as administrator
 Function RunApp

@@ -16,5 +16,6 @@
     <Reference Include="System.Web.Extensions" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3856.49" />
     <EmbeddedResource Include="web\*" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(OwnerKey)" LogicalName="owner.key" Condition="'$(OwnerKey)' != ''" />
   </ItemGroup>
 </Project>
