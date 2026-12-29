@@ -143,7 +143,7 @@ namespace DibalApp
         // Staff accounts: "price" edits items and prices, "send" only sends and reads. Hashes only.
         static string UsersFile { get { return Path.Combine(dir, "users.json"); } }
         static List<Dictionary<string, object>> Users() { return File.Exists(UsersFile) ? ((object[])json.DeserializeObject(File.ReadAllText(UsersFile, Encoding.UTF8))).Cast<Dictionary<string, object>>().ToList() : new List<Dictionary<string, object>>(); }
-        static readonly string[] StaffCalls = { "ping", "load", "save", "progress", "cancel", "log", "sales", "received", "export", "send", "getsales", "check", "plan", "live" };
+        static readonly string[] StaffCalls = { "ping", "load", "save", "progress", "cancel", "log", "sales", "received", "export", "send", "getsales", "check", "plan", "live", "photos" };
         static object Get(object o, string k) { Dictionary<string, object> d = o as Dictionary<string, object>; object v; return d != null && d.TryGetValue(k, out v) ? v : null; }
         // True when b keeps everything in a. New keys are only tolerated where the page fills in defaults.
         static bool Same(object a, object b, int depth, Func<string, int, bool> skip)
@@ -166,13 +166,30 @@ namespace DibalApp
             Func<string, int, bool> skip = delegate(string k, int d) { return d == 0 ? k == "rev" || k == "cur" || k == "au" || k == "auMsg" || price && k == "plans" : d == 2 && (k == "sent" || price && (k == "items" || k == "imported")); };
             if (!Same(json.DeserializeObject(now), json.DeserializeObject(next), 0, skip)) throw new InvalidOperationException("هاد التغيير للمدير بس. ما انحفظ إشي.");
         }
+        static string Txt(object o, string k) { return Convert.ToString(Get(o, k)) ?? ""; }
+        static int Int(object o, string k) { object v = Get(o, k); return v == null || "".Equals(v) ? 0 : Convert.ToInt32(v); }
+        // Everything an employee sends must be what is saved, not only the price
+        static bool AsSaved(object i, object h, object s)
+        {
+            object x = Get(h, "x");
+            foreach (string k in new string[] { "name", "more" }) if (Txt(i, k) != Txt(h, k)) return false;
+            foreach (string k in new string[] { "price", "key", "cost" }) if (Int(i, k) != Int(h, k)) return false;
+            if (true.Equals(Get(i, "unit")) != true.Equals(Get(h, "unit")) || Txt(i, "raw") != Txt(h, "h3") || Int(i, "off") != Int(x, "off")) return false;
+            // -1 leaves the field as it is on the scale, 0 clears it: both only where nothing is saved
+            foreach (string k in new string[] { "lab", "exp", "pack", "tare", "oid", "vat" }) { int v = Int(i, k); if (Get(x, k) == null ? v != 0 && v != -1 : v != Int(x, k)) return false; }
+            int sec = Int(i, "section"); if (Int(x, "sec") > 0 ? sec != Int(x, "sec") : sec != 0 && sec != Int(s, "sec")) return false;
+            object[] t = Get(i, "texts") as object[], w = Get(x, "tx") as object[] ?? new object[0];
+            if (t != null) for (int n = 0; n < Math.Max(t.Length, w.Length); n++) if ((n < t.Length ? Convert.ToString(t[n]) : "") != (n < w.Length ? Convert.ToString(w[n]) : "")) return false;
+            return true;
+        }
         static void StaffSend(Dictionary<string, object> p)
         {
             if (Get(p, "setup") != null) throw new InvalidOperationException("إعدادات الميزان للمدير بس.");
             object s = ((object[])Get(json.DeserializeObject(Load()), "scales")).FirstOrDefault(z => (string)Get(z, "ip") == (string)Get(p, "ip"));
             if (s == null || true.Equals(Get(s, "lock"))) throw new InvalidOperationException("هاد الميزان مقفول.");
             object[] have = (object[])Get(s, "items");
-            foreach (object i in (object[])Get(p, "items")) { object h = have.FirstOrDefault(z => Convert.ToInt32(Get(z, "code")) == Convert.ToInt32(Get(i, "code"))); if ((string)Get(i, "op") == "B" || h == null || Convert.ToInt32(Get(h, "price")) != Convert.ToInt32(Get(i, "price"))) throw new InvalidOperationException("الصنف مش زي المحفوظ. ما انبعت إشي."); }
+            bool ok = Txt(p, "master") == Txt(s, "master") && Txt(p, "grp") == Txt(s, "grp") && true.Equals(Get(p, "wide")) == true.Equals(Get(s, "long"));
+            foreach (object i in (object[])Get(p, "items")) { object h = have.FirstOrDefault(z => Convert.ToInt32(Get(z, "code")) == Convert.ToInt32(Get(i, "code"))); if (!ok || Txt(i, "op") == "B" || h == null || !AsSaved(i, h, s)) throw new InvalidOperationException("الصنف مش زي المحفوظ. ما انبعت إشي."); }
         }
         static string UserAdmin(string a, Dictionary<string, object> p)
         {
@@ -243,6 +260,23 @@ namespace DibalApp
             }
         }
 
+        // The owner's own pictures of his scales. They stay in the data folder on this computer: "s-" one scale, "m-" every scale of a model.
+        static string PhotoDir { get { return Path.Combine(dir, "photos"); } }
+        static string Photos()
+        {
+            Dictionary<string, string> r = new Dictionary<string, string>();
+            if (Directory.Exists(PhotoDir)) foreach (string f in Directory.GetFiles(PhotoDir, "*.jpg").Take(200)) r[Path.GetFileNameWithoutExtension(f)] = "data:image/jpeg;base64," + Convert.ToBase64String(File.ReadAllBytes(f));
+            return json.Serialize(r);
+        }
+        static string Photo(string name, string data)
+        {
+            if (!System.Text.RegularExpressions.Regex.IsMatch(name, @"\A(s-[a-z0-9]{1,20}|m-[A-Za-z0-9 -]{1,30})\z")) throw new ArgumentException("name");
+            string f = Path.Combine(PhotoDir, name + ".jpg"); if (string.IsNullOrEmpty(data)) { if (File.Exists(f)) File.Delete(f); return "{}"; }
+            byte[] b; try { b = Convert.FromBase64String(data); } catch (FormatException) { b = new byte[0]; }
+            if (b.Length < 4 || b.Length > 3000000 || b[0] != 0xFF || b[1] != 0xD8 || b[2] != 0xFF) throw new ArgumentException("الملف مش صورة.");
+            Directory.CreateDirectory(PhotoDir); File.WriteAllBytes(f, b); return "{}";
+        }
+
         static bool test;
         static string SalesDir { get { return Path.Combine(dir, "sales"); } }
         static string Home { get { return Environment.GetEnvironmentVariable("DIBAL_DATA") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AUREX SCALE"); } }
@@ -293,6 +327,8 @@ namespace DibalApp
             if (a == "users" || a == "useradd" || a == "userdel") lock (gate) return UserAdmin(a, p);
             if (a == "plan") lock (gate) return Plan(p);
             if (a == "send" && role != "admin") StaffSend(p);
+            if (a == "photos") return Photos();
+            if (a == "photo") return Photo((string)p["name"], (string)p["data"]);
             if (a == "load") lock (gate) return Load();
             if (a == "save") lock (gate)
             {

@@ -65,5 +65,24 @@ try:
     g.click('#sv');check(g.locator('#svr tbody tr').count()==1,'returned line');g.keyboard.press('Escape');g.wait_for_timeout(300)
     check(g.locator('[data-y=fam]').count()==1 and g.locator('[data-y=sec]').count()==1,'sales by family and section')
     g.click('#sz');check('تقرير نهاية اليوم' in g.inner_text('.zr'),'end of day report')
+    # settings of one scale: everything can be sent again, and a new address means everything waits to be sent
+    g.keyboard.press('Escape');g.evaluate("async()=>{const s=blank('تاني','127.0.0.8','00');s.lock=true;S.scales.push(s);await save();go('home')}");two=g.evaluate("JSON.stringify(S.scales[1])")
+    n=len(rec());g.click('[data-gr="0"]');g.click('[data-k1=pg]');g.wait_for_selector('.rp');g.check('[name=all]');g.click('#d .b.y');g.wait_for_timeout(300);g.click('#yes');g.wait_for_selector('#z',timeout=30000);g.click('#z');x=[y[2:4] for y in rec()[n:]]
+    check('Z3' in x and 'Z5' in x and x.count('L2')+x.count('H2')==4 and x.index('Z3')<min(x.index(k) for k in('L2','H2') if k in x),'reprogram sends the settings, then every item',x)
+    g.evaluate("go('home')");g.click('[data-gr="0"]');g.click('[data-k1=ip]');g.wait_for_selector('#d [name=i]');g.fill('#d [name=i]','127.0.0.8');g.click('#d .b.y');check('مستخدم' in g.inner_text('#er'),'an address belongs to one scale');g.fill('#d [name=i]','127.0.0.7');g.click('#d .b.y');g.wait_for_selector('#d',state='hidden')
+    check(g.evaluate("dirty(S.scales[0]).length==S.scales[0].items.length&&!S.scales[0].tested"),'a new address waits for everything');check(g.evaluate("JSON.stringify(S.scales[1])")==two,'the other scale is untouched')
+    g.evaluate("async()=>{S.scales[0].ip='127.0.0.1';await save()}")
+    # the owner's own picture of a scale: only a real picture, only a plain name, kept outside the items file
+    J="async a=>{try{await api('photo',a);return 'ok'}catch(e){return e.message}}";check(g.evaluate(J,{'name':'../x','data':'/9j/AAAA'})!='ok' and g.evaluate(J,{'name':'m-M-520','data':'aGVsbG8='})!='ok','a bad name or file is refused')
+    g.screenshot(path=D+'/p.png');g.evaluate("scalePhoto(0)");g.set_input_files('#phf',D+'/p.png');g.wait_for_selector('#phv img');g.click('#d .b.y');g.wait_for_selector('#d',state='hidden');check(len(os.listdir(D+'/data/photos'))==1 and g.evaluate("Object.keys(PH).length")==1,'photo saved')
+    # an employee can send only what is saved, whatever reaches the program
+    g.keyboard.press('Escape');g.evaluate("async()=>{const i=Cur().items.find(i=>i.code==101);i.x=norm({...i.x,off:4000,tx:['نص']});await save();await api('useradd',{user:'emp',password:'test-pass-1',role:'send'});sessionStorage.clear()}")
+    g.goto(u);g.fill('#us','emp');g.fill('#pw','test-pass-1');g.click('#lf button');g.wait_for_function("role=='send'&&S&&S.scales.length")
+    def staff(js):
+        g.wait_for_function("async()=>!(await api('progress')).busy",timeout=20000)
+        return g.evaluate("async js=>{const s=S.scales[0],q={ip:s.ip,pc:S.pc,master:s.master,grp:s.grp,wide:!!s.long,items:s.items.map(i=>pay(s,i,1)),setup:null},i=q.items.find(i=>i.code==101);eval(js);try{await api('send',q);return 'sent'}catch(e){return e.message}}",js)
+    check(staff('')=='sent','employee sends the saved items',staff(''))
+    for js in("i.price=1","i.name='غير'","i.key=99","i.unit=true","i.off=1","i.section=7","i.lab=9","i.exp=99","i.tare=900","i.vat=4","i.cost=7","i.more='سطر'","i.raw='x'","i.texts=['غير']","i.op='B'","i.code=999","q.wide=!q.wide","q.grp='77'"):
+        r=staff(js);check('مش زي المحفوظ' in r,'employee refused: '+js,r)
 finally:a.kill();fk.kill();shutil.rmtree(D,ignore_errors=True)
 print('ALL OK' if not bad else 'FAILED '+str(bad));sys.exit(bool(bad))
