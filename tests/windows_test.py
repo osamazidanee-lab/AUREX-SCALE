@@ -1,5 +1,5 @@
 # Installs the program the way a person does, opens it from its desktop icon and works with a pretend scale.
-import glob, json, os, secrets, socket, subprocess, sys, time, winreg
+import glob, json, os, secrets, shutil, socket, subprocess, sys, time, winreg
 from PIL import ImageGrab
 from pywinauto import Desktop
 from playwright.sync_api import sync_playwright
@@ -43,13 +43,21 @@ subprocess.Popen(['cmd', '/c', 'start', '', LNK])
 def port():
     s = socket.create_connection(('127.0.0.1', 9333), 1); s.close(); return True
 check(until(port, 60), 'own window with the pages inside'); time.sleep(4)
+# the published program itself: it refuses to open without the owner's password (which the test does not know)
+with sync_playwright() as p:
+    g = p.chromium.connect_over_cdp('http://127.0.0.1:9333').contexts[0].pages[0]; g.wait_for_selector('#ow'); shot('5a-activation')
+    g.fill('#ow', 'test-owner-1'); t = time.time(); g.click('#lf button'); g.wait_for_function("document.querySelector('.er').textContent", timeout=60000); print('checked in', round(time.time() - t, 1), 's')
+    check('الأصلية غلط' in g.inner_text('.er') and not os.path.exists(DATA + r'\admin.json'), 'the published program refuses a wrong original password')
+# the rest runs on the same code built with a test password
+subprocess.run(['taskkill', '/IM', 'AUREX-SCALE.exe', '/F']); until(lambda: running() == 0); time.sleep(2); shutil.copy(r'out-test\AUREX-SCALE.exe', APP)
+subprocess.Popen(['cmd', '/c', 'start', '', LNK]); check(until(port, 60), 'opens again'); time.sleep(4)
 top = [x.window_text() for x in Desktop(backend='win32').windows() if x.is_visible() and x.window_text() == 'AUREX SCALE']
 check(top, 'window title is AUREX SCALE'); shot('5-first-run')
 subprocess.Popen([sys.executable, 'tests/fake_scale.py', '127.0.0.2', '127.0.0.1', '127.0.0.3', '127.0.0.4'])
 with sync_playwright() as p:
     b = p.chromium.connect_over_cdp('http://127.0.0.1:9333'); g = b.contexts[0].pages[0]; g.set_default_timeout(20000)
     errs = []; g.on('pageerror', lambda e: errs.append(str(e)))
-    pw = secrets.token_hex(6); g.fill('#pw', pw); g.fill('#pw2', 'x'); g.click('#lf button'); g.wait_for_function("document.querySelector('.er').textContent"); g.fill('#pw2', pw); g.click('#lf button')
+    g.fill('#ow', 'test-owner-1'); g.click('#lf button'); g.wait_for_selector('#pw2', timeout=60000); shot('5b-new-password'); pw = secrets.token_hex(6); g.fill('#pw', pw); g.fill('#pw2', 'x'); g.click('#lf button'); g.wait_for_function("document.querySelector('.er').textContent"); g.fill('#pw2', pw); g.click('#lf button')
     g.wait_for_selector('#add1'); time.sleep(1); shot('6-empty')
     g.evaluate("async()=>{S.pc='127.0.0.2';await save()}")
     def add(n, ip):

@@ -12,6 +12,7 @@ using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 [assembly: AssemblyTitle("AUREX SCALE")]
 [assembly: AssemblyProduct("AUREX SCALE")]
@@ -100,7 +101,8 @@ namespace DibalApp
                             {
                                 string a = path.Substring(5), txt = Encoding.UTF8.GetString(body); string sv;
                                 if (a == "login") o = Encoding.UTF8.GetBytes(Auth(a, txt));
-                                else if (a == "state") o = Encoding.UTF8.GetBytes(json.Serialize(new { first = !File.Exists(AuthFile) }));
+                                else if (a == "state") o = Encoding.UTF8.GetBytes(json.Serialize(new { first = !Active() }));
+                                else if (a == "owner") o = Encoding.UTF8.GetBytes(Owner(txt));
                                 else if (a == "setup") o = Encoding.UTF8.GetBytes(Setup(txt));
                                 else if (session == null || !head.TryGetValue("X-Session", out sv) || sv != session) { code = 401; o = Encoding.UTF8.GetBytes(json.Serialize(new { error = "لازم تسجّل دخول." })); }
                                 else o = Encoding.UTF8.GetBytes(a == "password" && role == "admin" ? Auth(a, txt) : Api(a, txt));
@@ -124,12 +126,58 @@ namespace DibalApp
             catch { }
         }
 
-        // One admin user. The password is chosen on first run and only a salted hash is kept.
+        // Every new computer asks once for the owner's original password. The program holds only a short slow check of it,
+        // put in at build time from a file that is not in the repository (tools/owner_key.py).
+        static bool OwnerOk(string pw)
+        {
+            string key; using (Stream k = Assembly.GetExecutingAssembly().GetManifestResourceStream("owner.key"))
+            {
+                if (k == null) throw new InvalidOperationException("هاي نسخة ناقصة. نزّل البرنامج من صفحته الرسمية.");
+                using (StreamReader z = new StreamReader(k)) key = z.ReadToEnd().Trim();
+            }
+            string[] f = key.Split('|'); StringBuilder t = new StringBuilder();
+            foreach (char c in (pw ?? "").Trim()) t.Append(c >= '\u0660' && c <= '\u0669' ? (char)(c - '\u0660' + '0') : c);
+            using (Rfc2898DeriveBytes d = new Rfc2898DeriveBytes(t.ToString(), Convert.FromBase64String(f[0]), int.Parse(f[1], CultureInfo.InvariantCulture)))
+            { byte[] h = d.GetBytes(4); return ((h[0] << 16 | h[1] << 8 | h[2]) >> 4) == int.Parse(f[2], CultureInfo.InvariantCulture); }
+        }
+        static void OwnerCheck(string pw)
+        {
+            if (DateTime.UtcNow < waitUntil) throw new InvalidOperationException("محاولات كتيرة غلط. استنى نص دقيقة وجرّب.");
+            if (OwnerOk(pw)) { badTries = 0; return; }
+            if (++badTries >= 5) { badTries = 0; waitUntil = DateTime.UtcNow.AddSeconds(30); }
+            throw new InvalidOperationException("كلمة المرور الأصلية غلط. البرنامج ما بيفتح على هاد الكمبيوتر بدونها.");
+        }
+        static string Owner(string body)
+        {
+            lock (gate)
+            {
+                if (Active()) throw new InvalidOperationException("البرنامج مفعّل على هاد الكمبيوتر من قبل.");
+                OwnerCheck((string)((Dictionary<string, object>)json.DeserializeObject(body))["owner"]); return "{}";
+            }
+        }
+        // The account belongs to this computer: a copied data folder asks for the original password again
+        static string Machine()
+        {
+            object v = null;
+            try { using (RegistryKey b = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default)) using (RegistryKey k = b.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography")) if (k != null) v = k.GetValue("MachineGuid"); } catch { }
+            return v as string ?? Environment.MachineName;
+        }
+        static bool Active()
+        {
+            try
+            {
+                if (!File.Exists(AuthFile)) return false;
+                Dictionary<string, object> f = (Dictionary<string, object>)json.DeserializeObject(File.ReadAllText(AuthFile, Encoding.UTF8)); object pc;
+                return f.TryGetValue("pc", out pc) && (string)pc == Hash(Machine(), Convert.FromBase64String((string)f["salt"]));
+            }
+            catch { return false; }
+        }
+        // One admin user. The new password is chosen after the original one, and only a salted hash is kept.
         static string AuthFile { get { return Path.Combine(dir, "admin.json"); } }
         static Dictionary<string, object> Account()
         {
-            if (File.Exists(AuthFile)) return (Dictionary<string, object>)json.DeserializeObject(File.ReadAllText(AuthFile, Encoding.UTF8));
-            throw new InvalidOperationException("لسا ما اخترت كلمة سر المدير. سكّر البرنامج وافتحه من جديد.");
+            if (Active()) return (Dictionary<string, object>)json.DeserializeObject(File.ReadAllText(AuthFile, Encoding.UTF8));
+            throw new InvalidOperationException("هاد الكمبيوتر لسا مش مفعّل. سكّر البرنامج وافتحه من جديد.");
         }
         static string Hash(string pw, byte[] salt) { using (Rfc2898DeriveBytes k = new Rfc2898DeriveBytes(pw, salt, 60000)) return Convert.ToBase64String(k.GetBytes(32)); }
         static void SetPassword(string user, string pw)
@@ -137,7 +185,7 @@ namespace DibalApp
             if (user.Length < 3) throw new ArgumentException("اسم المستخدم لازم يكون 3 أحرف على الأقل");
             if (pw.Length < 6) throw new ArgumentException("كلمة السر لازم تكون 6 خانات على الأقل");
             byte[] salt = new byte[16]; using (RandomNumberGenerator g = RandomNumberGenerator.Create()) g.GetBytes(salt);
-            File.WriteAllText(AuthFile, json.Serialize(new { user, salt = Convert.ToBase64String(salt), hash = Hash(pw, salt) }), Encoding.UTF8);
+            File.WriteAllText(AuthFile, json.Serialize(new { user, salt = Convert.ToBase64String(salt), hash = Hash(pw, salt), pc = Hash(Machine(), salt) }), Encoding.UTF8);
         }
         static string NewSession(string r) { session = Guid.NewGuid().ToString("N"); role = r; return json.Serialize(new { session, role }); }
         // Staff accounts: "price" edits items and prices, "send" only sends and reads. Hashes only.
@@ -228,14 +276,16 @@ namespace DibalApp
             return json.Serialize(new { rev, items = o, ids, skip });
         }
         static void Store(string d) { string tmp = DataFile + ".tmp"; File.WriteAllText(tmp, d, Encoding.UTF8); if (File.Exists(DataFile)) File.Replace(tmp, DataFile, null); else File.Move(tmp, DataFile); }
-        // Runs once on a new computer: the owner chooses the admin password. Nothing is built into the program.
+        // Runs once on a new computer: the original password first, then the owner chooses the admin password.
         static string Setup(string body)
         {
             lock (gate)
             {
-                if (File.Exists(AuthFile)) throw new InvalidOperationException("كلمة سر المدير موجودة من قبل.");
+                if (Active()) throw new InvalidOperationException("كلمة سر المدير موجودة من قبل.");
                 Dictionary<string, object> p = (Dictionary<string, object>)json.DeserializeObject(body);
-                SetPassword(((string)p["user"]).Trim(), (string)p["password"]); return NewSession("admin");
+                OwnerCheck((string)p["owner"]);
+                if (OwnerOk((string)p["password"])) throw new ArgumentException("اختار كلمة جديدة غير الأصلية");
+                SetPassword("admin", (string)p["password"]); return NewSession("admin");
             }
         }
         static string Auth(string a, string body)

@@ -23,10 +23,25 @@ jobs:
           $v = (Get-Content VERSION -Raw).Trim()
           "VERSION=$v" >> $env:GITHUB_ENV
           (Get-Content src/Program.cs -Raw) -replace '1\.0\.0\.0', "$v.0" | Set-Content src/Program.cs -Encoding utf8
+      # The check of the owner's password is never in the repository: a published version needs the secret OWNER_KEY, which only the owner adds.
+      # Without it a pull request is built and tested with a test password, and main stops here and publishes nothing.
+      - name: فحص كلمة المرور الأصلية
+        shell: pwsh
+        env: { OWNER_KEY: '${{ secrets.OWNER_KEY }}' }
+        run: |
+          mkdir key | Out-Null
+          'test-owner-1' | python tools/owner_key.py key/test.key
+          if ($env:OWNER_KEY) { [IO.File]::WriteAllText("$PWD/key/owner.key", $env:OWNER_KEY.Trim()) }
+          elseif ($env:GITHUB_REF -eq 'refs/heads/main') { throw 'OWNER_KEY' }
+          else { [guid]::NewGuid().ToString() | python tools/owner_key.py key/owner.key }
       - name: بناء البرنامج
         shell: pwsh
         run: |
-          dotnet build src/AUREX-SCALE.csproj -c Release -o out
+          dotnet build src/AUREX-SCALE.csproj -c Release -o out-test "-p:OwnerKey=$PWD/key/test.key"
+          if ($LASTEXITCODE) { throw 'build' }
+          Remove-Item src/obj, src/bin -Recurse -Force -ErrorAction SilentlyContinue
+          dotnet build src/AUREX-SCALE.csproj -c Release -o out "-p:OwnerKey=$PWD/key/owner.key"
+          if ($LASTEXITCODE) { throw 'build' }
           Remove-Item out/*.xml, out/*.pdb, out/Microsoft.Web.WebView2.Wpf.dll -ErrorAction SilentlyContinue
           Get-ChildItem out -Recurse -File | Select-Object FullName, Length | Format-Table -AutoSize
       - name: بناء ملف التنصيب

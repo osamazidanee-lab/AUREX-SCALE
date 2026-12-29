@@ -1,6 +1,6 @@
 # Quick test on Linux: items written in the official layout are put on a pretend scale, pulled, sent back, and must be identical.
 # Then sections, price lists, Excel, and the sales reports. Needs tools/build_linux.sh first, mono, and playwright with chromium. All goods here are made up.
-import subprocess,os,shutil,socket,tempfile,time,sys
+import json,subprocess,os,shutil,socket,tempfile,time,sys
 from playwright.sync_api import sync_playwright as P
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));os.chdir(ROOT);D=tempfile.mkdtemp();LOG=D+'/sent.bin';bad=[]
 def check(ok,what,*more):
@@ -23,7 +23,13 @@ try:
         n=len(rec());g.wait_for_timeout(600);g.evaluate('void '+js);g.wait_for_timeout(300)
         for _ in range(asks-1):g.click('dialog[open] #yes');g.wait_for_timeout(300)
         g.click('#yes');g.wait_for_selector('#z',timeout=30000);g.click('#z');return rec()[n:]
-    g.goto(u);g.fill('#pw','abcdef9');g.fill('#pw2','abcdef9');g.click('#lf button');g.wait_for_selector('#add1')
+    g.goto(u)
+    # a new computer: nothing opens without the original password, and it cannot stay the everyday one
+    check(g.evaluate("api('setup',{owner:'x',password:'abcdef9'}).then(()=>'in',e=>e.message)")!='in' and g.evaluate("api('load').then(()=>'in',e=>e.message)")!='in','no way in without the original password')
+    g.fill('#ow','abcdef9');g.click('#lf button');g.wait_for_function("document.querySelector('.er').textContent");check('الأصلية غلط' in g.inner_text('.er') and not os.path.exists(D+'/data/admin.json'),'a wrong original password is refused')
+    g.fill('#ow','test-owner-1');g.click('#lf button');g.wait_for_selector('#pw2');g.fill('#pw','test-owner-1');g.fill('#pw2','test-owner-1');g.click('#lf button');g.wait_for_function("document.querySelector('.er').textContent");check('غير الأصلية' in g.inner_text('.er'),'the new password must be new')
+    g.fill('#pw','abcdef9');g.fill('#pw2','abcdef9');g.click('#lf button');g.wait_for_selector('#add1');check(not g.evaluate("api('state')")['first'],'activated once')
+    A=open(D+'/data/admin.json',encoding='utf-8-sig').read();check('test-owner' not in A and 'abcdef9' not in A,'no password on disk');open(D+'/data/admin.json','w',encoding='utf-8').write(json.dumps({k:v for k,v in json.loads(A).items() if k!='pc'}));check(g.evaluate("api('state')")['first'],'data copied from another computer asks again');open(D+'/data/admin.json','w',encoding='utf-8').write(A)
     g.evaluate("async()=>{S.pc='127.0.0.2';const s=blank('ملحمة','127.0.0.1','00');s.sec='1';S.scales.push(s);await save();S.cur=0;sub='items';go('items')}")
     g.click('.fil [data-f=rx]');g.wait_for_timeout(400)
     if g.locator('#yes').count():g.click('#yes')
