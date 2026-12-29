@@ -60,7 +60,9 @@ with sync_playwright() as p:
     g.click('#s'); g.click('#pa'); g.click('#yes'); g.wait_for_selector('#z', timeout=60000); time.sleep(.5); shot('7-sent'); g.click('#z')
     want = g.evaluate("Cur().items.map(i=>[i.code,i.name,i.price,i.key,!!i.unit])")
     g.evaluate("async()=>{Cur().items=[];Cur().sent={};await save();draw()}"); g.click('#rx'); g.click('#yes')
-    g.wait_for_function("()=>{const d=document.querySelector('#d');return d.open&&d.querySelector('#yes')&&!/استقبال أصناف/.test(d.innerText)}", timeout=60000); g.click('#yes'); g.wait_for_function('Cur().items.length==4')
+    try: g.wait_for_function("()=>{const d=document.querySelector('#d');return d.open&&d.querySelector('#yes')&&!/استقبال أصناف/.test(d.innerText)}", timeout=60000)
+    except Exception: print('STUCK', g.inner_text('body')[-1500:], g.evaluate("async()=>JSON.stringify(await api('progress'))")[:600]); shot('stuck'); raise
+    g.click('#yes'); g.wait_for_function('Cur().items.length==4')
     got = g.evaluate("Cur().items.map(i=>[i.code,i.name,i.price,i.key,!!i.unit])"); check(sorted(got) == sorted(want), 'items pulled back are the same as sent'); time.sleep(1); shot('8-items')
     # items from an Excel file, then the barcode page and sending its shape
     import openpyxl

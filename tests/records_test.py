@@ -75,6 +75,8 @@ try:
     # the owner's own picture of a scale: only a real picture, only a plain name, kept outside the items file
     J="async a=>{try{await api('photo',a);return 'ok'}catch(e){return e.message}}";check(g.evaluate(J,{'name':'../x','data':'/9j/AAAA'})!='ok' and g.evaluate(J,{'name':'m-M-520','data':'aGVsbG8='})!='ok','a bad name or file is refused')
     g.screenshot(path=D+'/p.png');g.evaluate("scalePhoto(0)");g.set_input_files('#phf',D+'/p.png');g.wait_for_selector('#phv img');g.click('#d .b.y');g.wait_for_selector('#d',state='hidden');check(len(os.listdir(D+'/data/photos'))==1 and g.evaluate("Object.keys(PH).length")==1,'photo saved')
+    r=g.evaluate("async()=>{const a=S.scales[0],R=[];for(let k=0;k<6;k++){a.name='اسم '+k;R.push(save())}const o=await Promise.allSettled(R);return [o.filter(x=>x.status=='rejected').length,(await api('load')).scales[0].name,S.scales[0].name]}")
+    check(r==[0,'اسم 5','اسم 5'],'quick saves in a row are all kept',r)
     # an employee can send only what is saved, whatever reaches the program
     g.keyboard.press('Escape');g.evaluate("async()=>{const i=Cur().items.find(i=>i.code==101);i.x=norm({...i.x,off:4000,tx:['نص']});await save();await api('useradd',{user:'emp',password:'test-pass-1',role:'send'});sessionStorage.clear()}")
     g.goto(u);g.fill('#us','emp');g.fill('#pw','test-pass-1');g.click('#lf button');g.wait_for_function("role=='send'&&S&&S.scales.length")
