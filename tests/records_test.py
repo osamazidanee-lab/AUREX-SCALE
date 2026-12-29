@@ -65,6 +65,13 @@ try:
     g.click('#sv');check(g.locator('#svr tbody tr').count()==1,'returned line');g.keyboard.press('Escape');g.wait_for_timeout(300)
     check(g.locator('[data-y=fam]').count()==1 and g.locator('[data-y=sec]').count()==1,'sales by family and section')
     g.click('#sz');check('تقرير نهاية اليوم' in g.inner_text('.zr'),'end of day report')
+    # settings of one scale: everything can be sent again, and a new address means everything waits to be sent
+    g.keyboard.press('Escape');g.evaluate("async()=>{const s=blank('تاني','127.0.0.8','00');s.lock=true;S.scales.push(s);await save();go('home')}");two=g.evaluate("JSON.stringify(S.scales[1])")
+    n=len(rec());g.click('[data-gr="0"]');g.click('[data-k1=pg]');g.wait_for_selector('.rp');g.check('[name=all]');g.click('#d .b.y');g.wait_for_timeout(300);g.click('#yes');g.wait_for_selector('#z',timeout=30000);g.click('#z');x=[y[2:4] for y in rec()[n:]]
+    check('Z3' in x and 'Z5' in x and x.count('L2')+x.count('H2')==4 and x.index('Z3')<min(x.index(k) for k in('L2','H2') if k in x),'reprogram sends the settings, then every item',x)
+    g.evaluate("go('home')");g.click('[data-gr="0"]');g.click('[data-k1=ip]');g.wait_for_selector('#d [name=i]');g.fill('#d [name=i]','127.0.0.8');g.click('#d .b.y');check('مستخدم' in g.inner_text('#er'),'an address belongs to one scale');g.fill('#d [name=i]','127.0.0.7');g.click('#d .b.y');g.wait_for_selector('#d',state='hidden')
+    check(g.evaluate("dirty(S.scales[0]).length==S.scales[0].items.length&&!S.scales[0].tested"),'a new address waits for everything');check(g.evaluate("JSON.stringify(S.scales[1])")==two,'the other scale is untouched')
+    g.evaluate("async()=>{S.scales[0].ip='127.0.0.1';await save()}")
     # an employee can send only what is saved, whatever reaches the program
     g.keyboard.press('Escape');g.evaluate("async()=>{const i=Cur().items.find(i=>i.code==101);i.x=norm({...i.x,off:4000,tx:['نص']});await save();await api('useradd',{user:'emp',password:'test-pass-1',role:'send'});sessionStorage.clear()}")
     g.goto(u);g.fill('#us','emp');g.fill('#pw','test-pass-1');g.click('#lf button');g.wait_for_function("role=='send'&&S&&S.scales.length")
