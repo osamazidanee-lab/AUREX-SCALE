@@ -65,5 +65,14 @@ try:
     g.click('#sv');check(g.locator('#svr tbody tr').count()==1,'returned line');g.keyboard.press('Escape');g.wait_for_timeout(300)
     check(g.locator('[data-y=fam]').count()==1 and g.locator('[data-y=sec]').count()==1,'sales by family and section')
     g.click('#sz');check('تقرير نهاية اليوم' in g.inner_text('.zr'),'end of day report')
+    # an employee can send only what is saved, whatever reaches the program
+    g.keyboard.press('Escape');g.evaluate("async()=>{const i=Cur().items.find(i=>i.code==101);i.x=norm({...i.x,off:4000,tx:['نص']});await save();await api('useradd',{user:'emp',password:'test-pass-1',role:'send'});sessionStorage.clear()}")
+    g.goto(u);g.fill('#us','emp');g.fill('#pw','test-pass-1');g.click('#lf button');g.wait_for_function("role=='send'&&S&&S.scales.length")
+    def staff(js):
+        g.wait_for_function("async()=>!(await api('progress')).busy",timeout=20000)
+        return g.evaluate("async js=>{const s=S.scales[0],q={ip:s.ip,pc:S.pc,master:s.master,grp:s.grp,wide:!!s.long,items:s.items.map(i=>pay(s,i,1)),setup:null},i=q.items.find(i=>i.code==101);eval(js);try{await api('send',q);return 'sent'}catch(e){return e.message}}",js)
+    check(staff('')=='sent','employee sends the saved items',staff(''))
+    for js in("i.price=1","i.name='غير'","i.key=99","i.unit=true","i.off=1","i.section=7","i.lab=9","i.exp=99","i.tare=900","i.vat=4","i.cost=7","i.more='سطر'","i.raw='x'","i.texts=['غير']","i.op='B'","i.code=999","q.wide=!q.wide","q.grp='77'"):
+        r=staff(js);check('مش زي المحفوظ' in r,'employee refused: '+js,r)
 finally:a.kill();fk.kill();shutil.rmtree(D,ignore_errors=True)
 print('ALL OK' if not bad else 'FAILED '+str(bad));sys.exit(bool(bad))

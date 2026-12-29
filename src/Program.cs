@@ -166,13 +166,30 @@ namespace DibalApp
             Func<string, int, bool> skip = delegate(string k, int d) { return d == 0 ? k == "rev" || k == "cur" || k == "au" || k == "auMsg" || price && k == "plans" : d == 2 && (k == "sent" || price && (k == "items" || k == "imported")); };
             if (!Same(json.DeserializeObject(now), json.DeserializeObject(next), 0, skip)) throw new InvalidOperationException("هاد التغيير للمدير بس. ما انحفظ إشي.");
         }
+        static string Txt(object o, string k) { return Convert.ToString(Get(o, k)) ?? ""; }
+        static int Int(object o, string k) { object v = Get(o, k); return v == null || "".Equals(v) ? 0 : Convert.ToInt32(v); }
+        // Everything an employee sends must be what is saved, not only the price
+        static bool AsSaved(object i, object h, object s)
+        {
+            object x = Get(h, "x");
+            foreach (string k in new string[] { "name", "more" }) if (Txt(i, k) != Txt(h, k)) return false;
+            foreach (string k in new string[] { "price", "key", "cost" }) if (Int(i, k) != Int(h, k)) return false;
+            if (true.Equals(Get(i, "unit")) != true.Equals(Get(h, "unit")) || Txt(i, "raw") != Txt(h, "h3") || Int(i, "off") != Int(x, "off")) return false;
+            // -1 leaves the field as it is on the scale, 0 clears it: both only where nothing is saved
+            foreach (string k in new string[] { "lab", "exp", "pack", "tare", "oid", "vat" }) { int v = Int(i, k); if (Get(x, k) == null ? v != 0 && v != -1 : v != Int(x, k)) return false; }
+            int sec = Int(i, "section"); if (Int(x, "sec") > 0 ? sec != Int(x, "sec") : sec != 0 && sec != Int(s, "sec")) return false;
+            object[] t = Get(i, "texts") as object[], w = Get(x, "tx") as object[] ?? new object[0];
+            if (t != null) for (int n = 0; n < Math.Max(t.Length, w.Length); n++) if ((n < t.Length ? Convert.ToString(t[n]) : "") != (n < w.Length ? Convert.ToString(w[n]) : "")) return false;
+            return true;
+        }
         static void StaffSend(Dictionary<string, object> p)
         {
             if (Get(p, "setup") != null) throw new InvalidOperationException("إعدادات الميزان للمدير بس.");
             object s = ((object[])Get(json.DeserializeObject(Load()), "scales")).FirstOrDefault(z => (string)Get(z, "ip") == (string)Get(p, "ip"));
             if (s == null || true.Equals(Get(s, "lock"))) throw new InvalidOperationException("هاد الميزان مقفول.");
             object[] have = (object[])Get(s, "items");
-            foreach (object i in (object[])Get(p, "items")) { object h = have.FirstOrDefault(z => Convert.ToInt32(Get(z, "code")) == Convert.ToInt32(Get(i, "code"))); if ((string)Get(i, "op") == "B" || h == null || Convert.ToInt32(Get(h, "price")) != Convert.ToInt32(Get(i, "price"))) throw new InvalidOperationException("الصنف مش زي المحفوظ. ما انبعت إشي."); }
+            bool ok = Txt(p, "master") == Txt(s, "master") && Txt(p, "grp") == Txt(s, "grp") && true.Equals(Get(p, "wide")) == true.Equals(Get(s, "long"));
+            foreach (object i in (object[])Get(p, "items")) { object h = have.FirstOrDefault(z => Convert.ToInt32(Get(z, "code")) == Convert.ToInt32(Get(i, "code"))); if (!ok || Txt(i, "op") == "B" || h == null || !AsSaved(i, h, s)) throw new InvalidOperationException("الصنف مش زي المحفوظ. ما انبعت إشي."); }
         }
         static string UserAdmin(string a, Dictionary<string, object> p)
         {
