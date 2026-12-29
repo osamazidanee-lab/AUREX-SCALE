@@ -143,7 +143,7 @@ namespace DibalApp
         // Staff accounts: "price" edits items and prices, "send" only sends and reads. Hashes only.
         static string UsersFile { get { return Path.Combine(dir, "users.json"); } }
         static List<Dictionary<string, object>> Users() { return File.Exists(UsersFile) ? ((object[])json.DeserializeObject(File.ReadAllText(UsersFile, Encoding.UTF8))).Cast<Dictionary<string, object>>().ToList() : new List<Dictionary<string, object>>(); }
-        static readonly string[] StaffCalls = { "ping", "load", "save", "progress", "cancel", "log", "sales", "received", "export", "send", "getsales", "check", "plan", "live" };
+        static readonly string[] StaffCalls = { "ping", "load", "save", "progress", "cancel", "log", "sales", "received", "export", "send", "getsales", "check", "plan", "live", "photos" };
         static object Get(object o, string k) { Dictionary<string, object> d = o as Dictionary<string, object>; object v; return d != null && d.TryGetValue(k, out v) ? v : null; }
         // True when b keeps everything in a. New keys are only tolerated where the page fills in defaults.
         static bool Same(object a, object b, int depth, Func<string, int, bool> skip)
@@ -260,6 +260,23 @@ namespace DibalApp
             }
         }
 
+        // The owner's own pictures of his scales. They stay in the data folder on this computer: "s-" one scale, "m-" every scale of a model.
+        static string PhotoDir { get { return Path.Combine(dir, "photos"); } }
+        static string Photos()
+        {
+            Dictionary<string, string> r = new Dictionary<string, string>();
+            if (Directory.Exists(PhotoDir)) foreach (string f in Directory.GetFiles(PhotoDir, "*.jpg").Take(200)) r[Path.GetFileNameWithoutExtension(f)] = "data:image/jpeg;base64," + Convert.ToBase64String(File.ReadAllBytes(f));
+            return json.Serialize(r);
+        }
+        static string Photo(string name, string data)
+        {
+            if (!System.Text.RegularExpressions.Regex.IsMatch(name, @"\A(s-[a-z0-9]{1,20}|m-[A-Za-z0-9 -]{1,30})\z")) throw new ArgumentException("name");
+            string f = Path.Combine(PhotoDir, name + ".jpg"); if (string.IsNullOrEmpty(data)) { if (File.Exists(f)) File.Delete(f); return "{}"; }
+            byte[] b; try { b = Convert.FromBase64String(data); } catch (FormatException) { b = new byte[0]; }
+            if (b.Length < 4 || b.Length > 3000000 || b[0] != 0xFF || b[1] != 0xD8 || b[2] != 0xFF) throw new ArgumentException("الملف مش صورة.");
+            Directory.CreateDirectory(PhotoDir); File.WriteAllBytes(f, b); return "{}";
+        }
+
         static bool test;
         static string SalesDir { get { return Path.Combine(dir, "sales"); } }
         static string Home { get { return Environment.GetEnvironmentVariable("DIBAL_DATA") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AUREX SCALE"); } }
@@ -310,6 +327,8 @@ namespace DibalApp
             if (a == "users" || a == "useradd" || a == "userdel") lock (gate) return UserAdmin(a, p);
             if (a == "plan") lock (gate) return Plan(p);
             if (a == "send" && role != "admin") StaffSend(p);
+            if (a == "photos") return Photos();
+            if (a == "photo") return Photo((string)p["name"], (string)p["data"]);
             if (a == "load") lock (gate) return Load();
             if (a == "save") lock (gate)
             {

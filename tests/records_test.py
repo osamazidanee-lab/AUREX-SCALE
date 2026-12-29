@@ -72,6 +72,9 @@ try:
     g.evaluate("go('home')");g.click('[data-gr="0"]');g.click('[data-k1=ip]');g.wait_for_selector('#d [name=i]');g.fill('#d [name=i]','127.0.0.8');g.click('#d .b.y');check('مستخدم' in g.inner_text('#er'),'an address belongs to one scale');g.fill('#d [name=i]','127.0.0.7');g.click('#d .b.y');g.wait_for_selector('#d',state='hidden')
     check(g.evaluate("dirty(S.scales[0]).length==S.scales[0].items.length&&!S.scales[0].tested"),'a new address waits for everything');check(g.evaluate("JSON.stringify(S.scales[1])")==two,'the other scale is untouched')
     g.evaluate("async()=>{S.scales[0].ip='127.0.0.1';await save()}")
+    # the owner's own picture of a scale: only a real picture, only a plain name, kept outside the items file
+    J="async a=>{try{await api('photo',a);return 'ok'}catch(e){return e.message}}";check(g.evaluate(J,{'name':'../x','data':'/9j/AAAA'})!='ok' and g.evaluate(J,{'name':'m-M-520','data':'aGVsbG8='})!='ok','a bad name or file is refused')
+    g.screenshot(path=D+'/p.png');g.evaluate("scalePhoto(0)");g.set_input_files('#phf',D+'/p.png');g.wait_for_selector('#phv img');g.click('#d .b.y');g.wait_for_selector('#d',state='hidden');check(len(os.listdir(D+'/data/photos'))==1 and g.evaluate("Object.keys(PH).length")==1,'photo saved')
     # an employee can send only what is saved, whatever reaches the program
     g.keyboard.press('Escape');g.evaluate("async()=>{const i=Cur().items.find(i=>i.code==101);i.x=norm({...i.x,off:4000,tx:['نص']});await save();await api('useradd',{user:'emp',password:'test-pass-1',role:'send'});sessionStorage.clear()}")
     g.goto(u);g.fill('#us','emp');g.fill('#pw','test-pass-1');g.click('#lf button');g.wait_for_function("role=='send'&&S&&S.scales.length")
